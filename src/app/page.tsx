@@ -336,13 +336,14 @@ const KanbanCard = ({
               {card.phone}
             </Text>
           </Box>
-          <Flex gap="2">
+          <Flex gap="2" wrap="wrap" style={{ width: "100%" }}>
             {card.badges.map((badge, i) => (
               <Badge
                 key={`${card.id}-${i}`}
                 color={badge.color}
                 radius="medium"
                 variant="soft"
+                style={{ maxWidth: "100%", overflowWrap: "anywhere" }}
               >
                 {badge.text}
               </Badge>
@@ -802,7 +803,6 @@ export default function Home() {
           const card = cards[cardId];
           return {
             id: cardId,
-            // Campos obrigatórios para evitar tentativas de INSERT inválidos
             title: card.title,
             phone: card.phone,
             label: card.label,
@@ -893,6 +893,56 @@ export default function Home() {
     );
   };
 
+  const duplicateCardById = async (cardId: string) => {
+    const source = cards[cardId];
+    if (!source) return;
+    const sourceColumnId =
+      columns.find((col) => col.cardIds.includes(cardId))?.id ??
+      columns[0]?.id ??
+      null;
+    if (!sourceColumnId) return;
+    const { data: insertedCard, error } = await supabase
+      .from("kanban_maturador_card")
+      .insert({
+        title: `${source.title} (cópia)`,
+        phone: source.phone,
+        label: source.label,
+        carrier: source.carrier,
+        badges: source.badges,
+        chip_info: source.chipInfo,
+        chip_status: source.chipStatus,
+        container_id: sourceColumnId,
+      })
+      .select(
+        "id,title,phone,label,carrier,badges,chip_info,chip_status,container_id,created_at"
+      )
+      .single();
+    if (error || !insertedCard) return;
+    setCards((prev) => ({
+      ...prev,
+      [insertedCard.id]: {
+        id: insertedCard.id,
+        title: insertedCard.title,
+        phone: insertedCard.phone,
+        label: insertedCard.label ?? "etiqueta",
+        date: dateFormatter.format(
+          new Date(insertedCard.created_at ?? Date.now())
+        ),
+        carrier: insertedCard.carrier ?? "vivo",
+        badges: insertedCard.badges ?? [],
+        chipInfo: insertedCard.chip_info ?? [],
+        chipStatus: insertedCard.chip_status ?? "active",
+      },
+    }));
+    setColumns((prev) =>
+      prev.map((col) =>
+        col.id === sourceColumnId
+          ? { ...col, cardIds: [...col.cardIds, insertedCard.id] }
+          : col
+      )
+    );
+  };
+
   useEffect(() => {
     if (!contextMenu) return;
     const closeMenu = () => setContextMenu(null);
@@ -920,7 +970,7 @@ export default function Home() {
           justify="between"
           gap="4"
         >
-          <Heading size="6">Kanban</Heading>
+          <Heading size="6">Kanban de aquecimento</Heading>
           <Flex gap="3" width={{ initial: "100%", sm: "auto" }}>
             <TextField.Root
               value={newColumnName}
@@ -1248,16 +1298,27 @@ export default function Home() {
           }}
         >
           <RadixCard size="1">
-            <Button
-              variant="ghost"
-              color="red"
-              onClick={() => {
-                void deleteCardById(contextMenu.cardId);
-                setContextMenu(null);
-              }}
-            >
-              Excluir card
-            </Button>
+            <Flex direction="column" gap="2">
+              <Button
+                variant="ghost"
+                color="red"
+                onClick={() => {
+                  void deleteCardById(contextMenu.cardId);
+                  setContextMenu(null);
+                }}
+              >
+                Excluir card
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  void duplicateCardById(contextMenu.cardId);
+                  setContextMenu(null);
+                }}
+              >
+                Duplicar card
+              </Button>
+            </Flex>
           </RadixCard>
         </Box>
       )}
